@@ -35,6 +35,9 @@ def main(
         episodes:int = 10,
         headless: bool = True,
         scene: int = 1,
+        camera_noise_std: float = 0.0,
+        brightness_scale: float = 1.0,
+        light_intensity: float = 5000.0,
         ):
     # launch omniverse app with arguments (inside function to prevent overriding tyro)
     from isaaclab.app import AppLauncher
@@ -66,15 +69,36 @@ def main(
             instruction = "put the can in the mug"
         case 3:
             instruction = "put banana in the bin"
+        case 4:
+            instruction = "put the green cube in the bowl"
+        case 5:
+            instruction = "put the can in the mug"
+        case 6:
+            instruction = "put banana in the bin"
+        case 7:
+            instruction = "put the can in the mug"
+        case 8:
+            instruction = "put apple in the bin"
+        case 9:
+            instruction = "put banana in the bin and put apple in the bowl"
+        case 10:
+            instruction = "put apple in the bin"
+        case 11:
+            instruction = "put apple in the bin"
+        case 12:
+            instruction = "put apple in the bin"
+        case 13:
+            instruction = "put banana in the bin"
         case _:
             raise ValueError(f"Scene {scene} not supported")
         
     env_cfg.set_scene(scene)
+    env_cfg.scene.sphere_light.spawn.intensity = light_intensity
     env = gym.make("DROID", cfg=env_cfg)
 
     obs, _ = env.reset()
     obs, _ = env.reset() # need second render cycle to get correctly loaded materials
-    client = DroidJointPosClient()
+    client = DroidJointPosClient(remote_port=5000, camera_noise_std=camera_noise_std, brightness_scale=brightness_scale)
 
 
     video_dir = Path("runs") / datetime.now().strftime("%Y-%m-%d") / datetime.now().strftime("%H-%M-%S")

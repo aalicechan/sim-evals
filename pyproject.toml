@@ -15,7 +15,7 @@ dependencies = [
 
 [tool.uv]
 override-dependencies = [
-  "websockets>=16.0"
+  "websockets>=16.0", "flatdict>=4.1.0"
 ]
 
 [tool.uv.sources]
@@ -49,3 +49,7 @@ typeCheckingMode = "standard"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.uv.extra-build-dependencies]
+flatdict = ["setuptools"]
+

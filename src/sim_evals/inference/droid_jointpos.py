@@ -6,12 +6,16 @@ from openpi_client import websocket_client_policy, image_tools
 from .abstract_client import InferenceClient
 
 class Client(InferenceClient):
-    def __init__(self, 
-                remote_host:str = "localhost", 
+    def __init__(self,
+                remote_host:str = "localhost",
                 remote_port:int = 8000,
                 open_loop_horizon:int = 8,
+                camera_noise_std:float = 0.0,
+                brightness_scale:float = 1.0,
                  ) -> None:
         self.open_loop_horizon = open_loop_horizon
+        self.camera_noise_std = camera_noise_std
+        self.brightness_scale = brightness_scale
         self.client = websocket_client_policy.WebsocketClientPolicy(
             remote_host, remote_port
         )
@@ -32,6 +36,10 @@ class Client(InferenceClient):
     def reset(self):
         self.actions_from_chunk_completed = 0
         self.pred_action_chunk = None
+        try:
+            self.client.infer({"endpoint": "reset"})
+        except RuntimeError:
+            pass  # server returns "reset successful" string, not bytes
 
     def infer(self, obs: dict, instruction: str) -> dict:
         """
@@ -44,17 +52,21 @@ class Client(InferenceClient):
         ):
             self.actions_from_chunk_completed = 0
             request_data = {
-                "observation/exterior_image_1_left": image_tools.resize_with_pad(
-                    curr_obs["right_image"], 224, 224
-                ),
-                "observation/wrist_image_left": image_tools.resize_with_pad(
-                    curr_obs["wrist_image"], 224, 224
-                ),
+                "observation/exterior_image_0_left": self._add_noise(image_tools.resize_with_pad(
+                    curr_obs["right_image"], 180, 320
+                )),
+                "observation/exterior_image_1_left": self._add_noise(image_tools.resize_with_pad(
+                    curr_obs["left_image"], 180, 320
+                )),
+                "observation/wrist_image_left": self._add_noise(image_tools.resize_with_pad(
+                    curr_obs["wrist_image"], 180, 320
+                )),
                 "observation/joint_position": curr_obs["joint_position"],
                 "observation/gripper_position": curr_obs["gripper_position"],
                 "prompt": instruction,
+                "endpoint": "infer",
             }
-            self.pred_action_chunk = self.client.infer(request_data)["actions"]
+            self.pred_action_chunk = self.client.infer(request_data)
 
         action = self.pred_action_chunk[self.actions_from_chunk_completed]
         self.actions_from_chunk_completed += 1
@@ -71,11 +83,22 @@ class Client(InferenceClient):
 
         return {"action": action, "viz": both}
 
+    def _add_noise(self, img: np.ndarray) -> np.ndarray:
+        if self.camera_noise_std <= 0.0:
+            return img
+        noise = np.random.normal(0, self.camera_noise_std, img.shape)
+        return np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+
+    def _apply_brightness(self, img: np.ndarray) -> np.ndarray:
+        if self.brightness_scale >= 1.0:
+            return img
+        return np.clip(img.astype(np.float32) * self.brightness_scale, 0, 255).astype(np.uint8)
+
     def _extract_observation(self, obs_dict, *, save_to_disk=False):
         # Assign images
-        right_image = obs_dict["policy"]["external_cam"][0].clone().detach().cpu().numpy()
-        wrist_image = obs_dict["policy"]["wrist_cam"][0].clone().detach().cpu().numpy()
-
+        right_image = self._apply_brightness(obs_dict["policy"]["external_cam"][0].clone().detach().cpu().numpy())
+        wrist_image = self._apply_brightness(obs_dict["policy"]["wrist_cam"][0].clone().detach().cpu().numpy())
+        left_image = self._apply_brightness(obs_dict["policy"]["external_cam_2"][0].clone().detach().cpu().numpy())
         # Capture proprioceptive state
         robot_state = obs_dict["policy"]
         joint_position = robot_state["arm_joint_pos"].clone().detach().cpu().numpy()
@@ -91,6 +114,7 @@ class Client(InferenceClient):
             "wrist_image": wrist_image,
             "joint_position": joint_position,
             "gripper_position": gripper_position,
+            "left_image": left_image
         }
 
 if __name__ == "__main__":
